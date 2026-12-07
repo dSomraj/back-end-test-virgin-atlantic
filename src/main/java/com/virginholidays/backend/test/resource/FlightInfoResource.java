@@ -5,8 +5,8 @@ import com.virginholidays.backend.test.service.FlightInfoService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
-import javax.validation.constraints.NotEmpty;
 import static org.springframework.http.CacheControl.noCache;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import static org.springframework.http.ResponseEntity.status;
@@ -40,10 +40,19 @@ public class FlightInfoResource {
      * @param date the chosen date
      * @return flights for the day of the chosen date
      */
-    @RequestMapping(method = RequestMethod.GET, path = "/{date}/results")
-    public CompletionStage<ResponseEntity<?>> getResults(@PathVariable("date") @NotEmpty String date) {
 
-        return flightInfoService.findFlightByDate(LocalDate.now()).thenApply(maybeResults -> {
+    // I could have kept the date as a String with @NotEmpty, but that only works if the controller is
+    // annotated with @Validated. Even then I'd still have to parse the String myself, return a 400 when
+    // parsing fails, and add a global exception handler so a ConstraintViolationException doesn't come
+    // back as a 500. @DateTimeFormat does all of that for me: Spring converts the path variable straight
+    // into a LocalDate, and anything that isn't a valid yyyy-MM-dd date is rejected with a 400 before
+    // this method is even called. Moreover, @NotEmpty is for strings and collections. On a LocalDate
+    // it would throw an error at runtime.
+
+    @RequestMapping(method = RequestMethod.GET, path = "/{date}/results")
+    public CompletionStage<ResponseEntity<?>> getResults(@PathVariable("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+
+        return flightInfoService.findFlightByDate(date).thenApply(maybeResults -> {
 
             // no results, no content
             if (maybeResults.isEmpty()) {

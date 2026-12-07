@@ -2,7 +2,6 @@ package com.virginholidays.backend.test.repository;
 
 import com.virginholidays.backend.test.api.Flight;
 import com.virginholidays.backend.test.configuration.DataSourceConfiguration;
-import java.net.URL;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.List;
@@ -10,15 +9,19 @@ import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.sameInstance;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.anyString;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.ResourceLoader;
 
 /**
@@ -48,11 +51,7 @@ public class FlightInfoRepositoryImplTest {
     public void testFindAll() throws ExecutionException, InterruptedException {
 
         // prepare
-        ClassLoader classLoader = mock(ClassLoader.class);
-        URL resource = getClass().getResource("/flights.csv");
-
-        when(resourceLoader.getClassLoader()).thenReturn(classLoader);
-        when(classLoader.getResource(anyString())).thenReturn(resource);
+        when(resourceLoader.getResource("flights.csv")).thenReturn(new ClassPathResource("flights.csv"));
 
         // act
         Optional<List<Flight>> maybeFlights = repository
@@ -83,5 +82,25 @@ public class FlightInfoRepositoryImplTest {
         assertThat(maybeFlights.get().get(11).days().get(4), equalTo(DayOfWeek.THURSDAY));
         assertThat(maybeFlights.get().get(11).days().get(5), equalTo(DayOfWeek.FRIDAY));
         assertThat(maybeFlights.get().get(11).days().get(6), equalTo(DayOfWeek.SATURDAY));
+    }
+
+    @Test
+    public void testFindAllOnlyReadsTheCsvOnce() throws ExecutionException, InterruptedException {
+
+        when(resourceLoader.getResource("flights.csv")).thenReturn(new ClassPathResource("flights.csv"));
+
+        List<Flight> first = repository.findAll().toCompletableFuture().get().orElseThrow();
+        List<Flight> second = repository.findAll().toCompletableFuture().get().orElseThrow();
+
+        assertThat(second, sameInstance(first));
+        verify(resourceLoader, times(1)).getResource(anyString());
+    }
+
+    @Test
+    public void testFindAllFailsClearlyWhenCsvIsMissing() {
+
+        when(resourceLoader.getResource("flights.csv")).thenReturn(new ClassPathResource("does-not-exist.csv"));
+
+        assertThrows(IllegalStateException.class, () -> repository.findAll());
     }
 }
