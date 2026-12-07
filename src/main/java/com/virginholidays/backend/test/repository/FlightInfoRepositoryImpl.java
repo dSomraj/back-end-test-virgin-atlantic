@@ -6,18 +6,16 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
-import java.net.URL;
 import java.time.DayOfWeek;
 import static java.time.LocalTime.parse;
 import java.util.ArrayList;
 import java.util.List;
-import static java.util.Objects.requireNonNull;
 import java.util.Optional;
-import static java.util.Optional.ofNullable;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import java.util.concurrent.CompletionStage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Repository;
 
@@ -29,16 +27,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class FlightInfoRepositoryImpl implements FlightInfoRepository {
 
-    private final Logger LOGGER = LoggerFactory.getLogger(FlightInfoRepositoryImpl.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(FlightInfoRepositoryImpl.class);
 
     private final ResourceLoader resourceLoader;
 
     private final DataSourceConfiguration dataSourceConfiguration;
 
+    private volatile List<Flight> flights;
 
     /**
      * The constructor
-     *
      * @param resourceLoader          the resource loader
      * @param dataSourceConfiguration the datasource config
      */
@@ -49,24 +47,47 @@ public class FlightInfoRepositoryImpl implements FlightInfoRepository {
 
     @Override
     public CompletionStage<Optional<List<Flight>>> findAll() {
+        return completedFuture(Optional.of(flights()));
+    }
 
-        LOGGER.info("Loading flight information");
+    /**
+     * Returns the flights, reading the CSV the first time only.
+     * @return the flights
+     */
+    private List<Flight> flights() {
+        List<Flight> loaded = flights;
+        if (loaded == null) {
+            synchronized (this) {
+                if (flights == null) {
+                    flights = readCsv();
+                }
+                loaded = flights;
+            }
+        }
+        return loaded;
+    }
 
-        // load the resource
-        URL resource = requireNonNull(resourceLoader.getClassLoader()).getResource(dataSourceConfiguration.getCsvLocation());
+    /**
+     * Reads the flights from the configured CSV location. The location can be anything the
+     * ResourceLoader understands, e.g. classpath:flights.csv or file:/path/to/flights.csv
+     * @return the flights
+     */
+    private List<Flight> readCsv() {
 
-        // create the reader
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(requireNonNull(resource).openStream()))) {
+        String location = dataSourceConfiguration.getCsvLocation();
+        LOGGER.info("Loading flight information from {}", location);
 
-            // map the flights
-            List<Flight> flights = reader
+        Resource resource = resourceLoader.getResource(location);
+        if (!resource.exists()) {
+            throw new IllegalStateException("Flight data not found at " + location);
+        }
+
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resource.getInputStream()))) {
+            return reader
                     .lines()
                     .skip(1L)
                     .map(this::flight)
                     .toList();
-
-            // return the results
-            return completedFuture(ofNullable(flights));
 
         } catch (IOException e) {
             LOGGER.error("Could not retrieve flight data", e);
@@ -76,7 +97,6 @@ public class FlightInfoRepositoryImpl implements FlightInfoRepository {
 
     /**
      * Maps the line from the CSV to a flight record
-     *
      * @param line the line
      * @return a flight record
      */
